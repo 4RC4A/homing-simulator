@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Linear axis | Homing simulator</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#edf1f2;color:#142a37;font:16px/1.5 system-ui,sans-serif}
+main{max-width:930px;margin:auto;padding:5vh 20px}h1{font-size:clamp(26px,5vw,40px);letter-spacing:-.045em;margin:0}
+p{margin:6px 0 22px;color:#48606b}.panel{background:#102735;color:#f4fcff;padding:24px;border-radius:14px}
+header,.bar,.controls,label{display:flex;align-items:center;gap:12px;flex-wrap:wrap}header{justify-content:space-between}
+strong,output,.readings{font-family:ui-monospace,Consolas,monospace}strong{color:#77e6c1}strong.bad{color:#ffae80}
+.track{position:relative;margin:72px 16px 58px;height:16px;background:repeating-linear-gradient(90deg,#55727f 0 1px,transparent 1px 5%),#253f4e;border-block:2px solid #75939f}
+#block{position:absolute;top:-14px;height:40px;background:#f8b563;width:26px;transform:translateX(-50%);border:3px solid #fff0cd;border-radius:4px}
+.edge{position:absolute;left:16.66667%;top:-32px;height:76px;width:2px;background:#77e6c1}
+.edge span{position:absolute;bottom:100%;transform:translateX(-50%);white-space:nowrap;font-size:13px;color:#77e6c1}
+.tick{position:absolute;top:30px;transform:translateX(-50%);font:13px monospace;color:#c0d1d9}
+.readings{display:flex;gap:10px;justify-content:space-between;flex-wrap:wrap}#explain{color:#cfdee4;min-height:24px;margin:14px 0 4px}
+button,select{cursor:pointer;background:white;border:1px solid #acbec4;border-radius:7px;padding:9px 15px;color:inherit;font:inherit}
+button:first-child{background:#006b61;color:white;border-color:#006b61;min-width:90px}
+.bar{margin:18px 0}input{accent-color:#006b61;min-width:80px;margin:0}#seek{flex:1;width:100%}
+.controls{background:#fff;padding:20px;gap:20px;border-radius:12px}.controls label{display:grid;flex:1;gap:5px;font-size:14px;min-width:145px}
+output{color:#006b61;font-weight:600}small{display:block;margin-top:20px;color:#48606b}
+@media(max-width:540px){.panel{padding:16px}.track{margin-inline:8px}.bar{gap:7px}#seek{flex-basis:100%}.tick{font-size:11px}}
+</style>
+<main>
+<h1>Linear axis homing</h1>
+<p>Find the sensor edge twice. Compare the first detection with the slower return.</p>
+<section class="panel">
+<header><strong id="state"></strong><span id="sensor"></span></header>
+<div class="track"><div class="edge"><span>Sensor edge</span></div><div id="block"></div></div>
+<div class="readings"><span id="time"></span><span id="pos"></span><span id="first"></span></div>
+<p id="explain"></p>
+</section>
+<div class="bar"><button id="run">Run</button><button id="next">Step</button><button id="reset">Reset</button><input type="range" id="seek" aria-label="Sample number" min="0" value="0"></div>
+<section class="controls">
+<label>Seek speed <output id="v"></output><input id="speed" type="range" min="10" max="100" step="5" value="35"></label>
+<label>Sample interval <output id="dt"></output><input id="period" type="range" min="5" max="100" step="5" value="20"></label>
+<label>Sensor condition<select id="fault"><option value="none">Normal</option><option value="low">Stuck inactive</option><option value="high">Stuck active</option></select></label>
+</section>
+<small>Idealized simulation only. The return speed is 5 mm/s. Position is sampled at fixed intervals, with instantaneous changes in speed. No hardware connection.</small>
+</main>
+<script src="model.js"></script>
+<script>
+const el = id => document.getElementById(id);
+for (let n=0;n<=80;n+=20) {
+  const label = document.createElement("span");
+  label.className="tick"; label.style.left=(n+20)/120*100+"%"; label.textContent=n;
+  document.querySelector(".track").append(label);
+}
+let data, i, timer, hit;
+function paint(){
+  const s=data[i];
+  el("state").textContent=s.state; el("state").className=s.state==="FAULT"?"bad":"";
+  el("sensor").textContent=s.active?"Sensor active":"Sensor inactive";
+  el("pos").textContent="x "+s.x.toFixed(3)+" mm";
+  el("time").textContent=s.t.toFixed(3)+" s";
+  el("first").textContent="First hit "+(hit>=0 && i>=hit ? data[hit].x.toFixed(3)+" mm":"—");
+  el("block").style.left=(s.x+20)/120*100+"%";
+  el("explain").textContent=s.reason || {SEEK:"Travel toward the sensor.",CLEAR:"Reverse until the sensor clears and x reaches 3 mm.",LOCATE:"Return slowly to measure the edge."}[s.state];
+  el("seek").value=i;
+}
+function pause(){clearInterval(timer);timer=null;el("run").textContent="Run"}
+function reset(){
+  pause();i=0;
+  const speed=Number(el("speed").value),ms=Number(el("period").value);
+  el("v").value=speed+" mm/s";el("dt").value=ms+" ms";
+  data=simulate({speed,period:ms/1000,fault:el("fault").value});
+  hit=data.findIndex(s=>s.active);
+  el("seek").max=data.length-1; paint();
+}
+function step(){i=Math.min(i+1,data.length-1);paint();if(i===data.length-1)pause()}
+el("run").onclick=()=>{
+  if(timer)return pause();
+  if(i===data.length-1)reset();
+  el("run").textContent="Pause";timer=setInterval(step,Number(el("period").value));
+};
+el("next").onclick=()=>{pause();step()};
+el("reset").onclick=reset;
+el("seek").oninput=()=>{pause();i=Number(el("seek").value);paint()};
+for(const id of ["fault","speed","period"])el(id).oninput=reset;
+reset();
+</script></html>
